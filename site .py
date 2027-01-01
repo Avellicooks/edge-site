@@ -1,0 +1,108 @@
+"""Runs one scan and writes public/index.html."""
+import json, os
+from datetime import datetime, timedelta, timezone
+import edge_scanner as s
+
+s.KEY = os.environ["ODDS_API_KEY"]
+seen, real_fetch, failed = [], s.fetch, []
+
+def fetch(sport):
+    try:
+        games = real_fetch(sport)
+    except Exception:
+        failed.append(sport)
+        raise
+    seen.extend(games)
+    return games
+
+s.fetch = fetch
+s.scan()
+now = datetime.now(timezone.utc)
+NAMES = {"betmgm": "BetMGM", "williamhill_us": "Caesars"}
+SPORT = {"basketball_nba": "NBA", "icehockey_nhl": "NHL", "americanfootball_nfl": "NFL", "baseball_mlb": "MLB"}
+games = []
+for g in seen:
+    start = datetime.fromisoformat(g["commence_time"].replace("Z", "+00:00"))
+    books = {b["key"]: s.prices(b) for b in g["bookmakers"]}
+    sharp = books.get(s.SHARP)
+    if not sharp or not now < start < now + timedelta(hours=24):
+        continue
+    total = sum(1 / p for p in sharp.values())
+    teams = []
+    for team, p in sharp.items():
+        q = 1 / p / total
+        offers = [(books[b][team], b) for b in s.BOOKS if team in (books.get(b) or {})]
+        d, b = max(offers) if offers else (None, None)
+        teams.append({"n": team, "q": q, "d": d, "o": s.american(d) if d else "none",
+                      "b": NAMES.get(b, b or ""), "ev": q * d - 1 if d else None,
+                      "need": s.american((1 + s.MIN_EV) / q)})
+    games.append({"s": SPORT.get(g["sport_key"], g["sport_key"]), "t": start.timestamp() * 1000,
+                  "m": f"{g['away_team']} at {g['home_team']}", "teams": teams})
+
+data = json.dumps({"games": games, "failed": failed, "updated": now.timestamp() * 1000,
+                   "min": s.MIN_EV, "max": s.MAX_EV, "bank": s.BANKROLL,
+                   "unit": s.UNIT_PCT}).replace("<", "\\u003c")
+
+PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Edge Scanner</title>
+<style>
+:root{--bg:#edf1f4;--card:#fff;--ink:#132033;--mute:#5b6a7d;--line:#d3dbe4;--go:#0a7d52;--hi:#2456c7}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1726;--card:#172338;--ink:#e8eef7;--mute:#9aabc2;--line:#2b3b55;--go:#48d597;--hi:#86aaff;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:16px}h1{font-size:34px;margin:8px 0 0}p{color:var(--mute);margin:4px 0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+button,input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--hi);border-color:var(--hi);color:var(--bg)}
+input{width:130px}
+article{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+article.value{border:2px solid var(--go)}
+.row{display:grid;grid-template-columns:1fr auto;gap:2px 12px;margin-top:12px}
+.meter{grid-column:1/-1;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--hi)}
+.go{color:var(--go);font-weight:700}small{color:var(--mute);grid-column:1/-1}
+</style></head><body><main>
+<h1>Edge Scanner</h1><p id="status"></p>
+<div class="bar" id="sports"></div>
+<div class="bar"><select id="sort" aria-label="Sort games"><option value="ev">Best value first</option><option value="t">Soonest first</option></select>
+<label>Bankroll $ <input id="bank" type="number" min="0"></label>
+<button id="only" aria-pressed="false">Value bets only</button></div>
+<div id="list"></div>
+<p>Fair chance is Pinnacle\u2019s price with the vig removed. It is an estimate, not a guarantee. Confirm every price in your sportsbook app.</p>
+</main><script>
+const D=__DATA__,$=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
+let sport='All',only=false;
+$('bank').value=D.bank;
+try{$('bank').value=localStorage.getItem('bank')||D.bank}catch(e){}
+const good=t=>t.ev!==null&&t.ev>=D.min&&t.ev<=D.max;
+const best=g=>Math.max(...g.teams.map(t=>t.ev===null||t.ev>D.max?-1:t.ev));
+function draw(){
+ const bank=Math.max(0,+$('bank').value),list=$('list');list.textContent='';
+ const shown=D.games.filter(g=>g.t>Date.now()&&(sport==='All'||g.s===sport)&&(!only||g.teams.some(good)))
+  .sort((a,b)=>$('sort').value==='t'?a.t-b.t:best(b)-best(a));
+ shown.forEach(g=>{
+  const a=el('article','',g.teams.some(good)?'value':'');
+  a.append(el('strong',g.m),el('p',g.s+', '+new Date(g.t).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'})));
+  g.teams.forEach(t=>{
+   const r=el('div','','row'),m=el('div','','meter'),f=el('i');
+   f.style.width=(t.q*100)+'%';m.append(f);
+   r.append(el('span',t.n+', '+(t.q*100).toFixed(1)+'%'),el('span',t.o+' '+t.b,good(t)?'go':''),m);
+   let note='Pass. Needs '+t.need+' or better.';
+   if(good(t)){const stake=bank*Math.min(D.unit,t.ev/(t.d-1)*0.25);note='Value: '+(t.ev*100).toFixed(1)+'% EV. Suggested stake $'+stake.toFixed(2)}
+   else if(t.ev>D.max)note='Check by hand. This price looks too good.';
+   r.append(el('small',note,good(t)?'go':''));a.append(r)});
+  list.append(a)});
+ if(!shown.length)list.append(el('p','No games match right now.'));
+}
+['All','NBA','NHL','NFL','MLB'].forEach(n=>{const b=el('button',n);b.setAttribute('aria-pressed',n===sport);
+ b.onclick=()=>{sport=n;[...$('sports').children].forEach(c=>c.setAttribute('aria-pressed',c===b));draw()};$('sports').append(b)});
+$('only').onclick=()=>{only=!only;$('only').setAttribute('aria-pressed',only);draw()};
+$('sort').onchange=draw;
+$('bank').oninput=()=>{try{localStorage.setItem('bank',$('bank').value)}catch(e){}draw()};
+$('status').textContent='Updated '+new Date(D.updated).toLocaleString()+(D.failed.length?'. Scan failed for: '+D.failed.join(', '):'');
+draw();
+</script></body></html>"""
+
+os.makedirs("public", exist_ok=True)
+with open("public/index.html", "w", encoding="utf-8") as f:
+    f.write(PAGE.replace("__DATA__", data))
