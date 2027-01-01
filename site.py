@@ -5,20 +5,32 @@ import edge_scanner as s
 
 s.KEY = os.environ["ODDS_API_KEY"]
 seen, real_fetch, failed = [], s.fetch, []
+# up to 10 books cost the same as one region
+ALL = ["betmgm", "williamhill_us", "draftkings", "fanduel", "betrivers", "fanatics", "espnbet", "kalshi", "polymarket_us"]
+FEES = {"kalshi": 0.07, "polymarket_us": 0.11}
 
 def fetch(sport):
+    mine, s.BOOKS = s.BOOKS, ALL
     try:
         games = real_fetch(sport)
     except Exception:
         failed.append(sport)
         raise
+    finally:
+        s.BOOKS = mine
     seen.extend(games)
     return games
 
 s.fetch = fetch
 s.scan()
 now = datetime.now(timezone.utc)
-NAMES = {"betmgm": "BetMGM", "williamhill_us": "Caesars"}
+NAMES = {"betmgm": "BetMGM", "williamhill_us": "Caesars", "draftkings": "DraftKings", "fanduel": "FanDuel",
+         "betrivers": "BetRivers", "fanatics": "Fanatics", "espnbet": "theScore Bet", "kalshi": "Kalshi",
+         "polymarket_us": "Polymarket US"}
+
+def net(book, d):  # exchange prices after an estimated trading fee
+    p = 1 / d
+    return 1 / (p + FEES.get(book, 0) * p * (1 - p))
 SPORT = {"basketball_nba": "NBA", "icehockey_nhl": "NHL", "americanfootball_nfl": "NFL", "baseball_mlb": "MLB"}
 games = []
 for g in seen:
@@ -33,7 +45,9 @@ for g in seen:
         q = 1 / p / total
         offers = [(books[b][team], b) for b in s.BOOKS if team in (books.get(b) or {})]
         d, b = max(offers) if offers else (None, None)
-        teams.append({"n": team, "q": q, "d": d, "o": s.american(d) if d else "none",
+        all_prices = {NAMES[k]: [net(k, books[k][team]), s.american(net(k, books[k][team]))]
+                      for k in ALL if team in (books.get(k) or {})}
+        teams.append({"all": all_prices, "n": team, "q": q, "d": d, "o": s.american(d) if d else "none",
                       "b": NAMES.get(b, b or ""), "ev": q * d - 1 if d else None,
                       "need": s.american((1 + s.MIN_EV) / q)})
     games.append({"s": SPORT.get(g["sport_key"], g["sport_key"]), "t": start.timestamp() * 1000,
@@ -41,7 +55,8 @@ for g in seen:
 
 data = json.dumps({"games": games, "failed": failed, "updated": now.timestamp() * 1000,
                    "min": s.MIN_EV, "max": s.MAX_EV, "bank": s.BANKROLL,
-                   "unit": s.UNIT_PCT}).replace("<", "\\u003c")
+                   "unit": s.UNIT_PCT,
+                   "books": list(NAMES.values()), "mine": [NAMES[k] for k in s.BOOKS]}).replace("<", "\\u003c")
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Edge Scanner</title>
@@ -63,6 +78,8 @@ article.value{border:2px solid var(--go)}
 </style></head><body><main>
 <h1>Edge Scanner</h1><p id="status"></p>
 <div class="bar" id="sports"></div>
+<div class="bar" id="books"></div>
+<article><strong>Which book has the best odds</strong><div id="rank"></div></article>
 <div class="bar"><select id="sort" aria-label="Sort games"><option value="ev">Best value first</option><option value="t">Soonest first</option></select>
 <label>Bankroll $ <input id="bank" type="number" min="0"></label>
 <button id="only" aria-pressed="false">Value bets only</button></div>
@@ -71,7 +88,7 @@ article.value{border:2px solid var(--go)}
 </main><script>
 const D=__DATA__,$=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
-let sport='All',only=false;
+let sport='All',only=false,book='All books';
 $('bank').value=D.bank;
 try{$('bank').value=localStorage.getItem('bank')||D.bank}catch(e){}
 const good=t=>t.ev!==null&&t.ev>=D.min&&t.ev<=D.max;
@@ -90,10 +107,23 @@ function draw(){
    let note='Pass. Needs '+t.need+' or better.';
    if(good(t)){const stake=bank*Math.min(D.unit,t.ev/(t.d-1)*0.25);note='Value: '+(t.ev*100).toFixed(1)+'% EV. Suggested stake $'+stake.toFixed(2)}
    else if(t.ev>D.max)note='Check by hand. This price looks too good.';
-   r.append(el('small',note,good(t)?'go':''));a.append(r)});
+   r.append(el('small',note,good(t)?'go':''));
+   const all=Object.entries(t.all).sort((x,y)=>y[1][0]-x[1][0]);
+   if(book==='All books')r.append(el('small',all.length?all.map(([n,p])=>n+' '+p[1]).join(', '):'No prices'));
+   else{const p=t.all[book];r.append(el('small',p?book+' '+p[1]+' ('+((t.q*p[0]-1)*100).toFixed(1)+'% EV)'+(p[0]>=all[0][1][0]?', best price':'')+(D.mine.includes(book)?'':'. Compare only'):book+': no price for this game'))}
+   a.append(r)});
   list.append(a)});
+ const wins={};let total=0;
+ D.games.filter(g=>g.t>Date.now()&&(sport==='All'||g.s===sport)).forEach(g=>g.teams.forEach(t=>{
+  const v=Object.entries(t.all);if(v.length<2)return;total++;
+  const top=Math.max(...v.map(x=>x[1][0]));v.forEach(([n,p])=>{if(p[0]>=top-1e-9)wins[n]=(wins[n]||0)+1})}));
+ $('rank').textContent='';
+ Object.entries(wins).sort((a,b)=>b[1]-a[1]).forEach(([n,w],i)=>$('rank').append(el('p',(i+1)+'. '+n+': best price on '+w+' of '+total+' sides'+(D.mine.includes(n)?'':' (compare only)'))));
+ if(!total)$('rank').append(el('p','Not enough prices to compare yet.'));
  if(!shown.length)list.append(el('p','No games match right now.'));
 }
+['All books',...D.books].forEach(n=>{const b=el('button',n);b.setAttribute('aria-pressed',n===book);
+ b.onclick=()=>{book=n;[...$('books').children].forEach(c=>c.setAttribute('aria-pressed',c===b));draw()};$('books').append(b)});
 ['All','NBA','NHL','NFL','MLB'].forEach(n=>{const b=el('button',n);b.setAttribute('aria-pressed',n===sport);
  b.onclick=()=>{sport=n;[...$('sports').children].forEach(c=>c.setAttribute('aria-pressed',c===b));draw()};$('sports').append(b)});
 $('only').onclick=()=>{only=!only;$('only').setAttribute('aria-pressed',only);draw()};
