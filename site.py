@@ -2,6 +2,7 @@
 import json, os, urllib.request
 from datetime import datetime, timedelta, timezone
 import edge_scanner as s
+import ai
 
 s.KEY = os.environ["ODDS_API_KEY"]
 seen, real_fetch, failed = [], s.fetch, []
@@ -58,8 +59,10 @@ if due:
     new["_checked"] = {i: t for i, t in checked.items() if t > stamp}
     if not failed:
         new["_checked"].update({i: t for i, t in starts.items() if 0 < t - stamp <= 3 * 3600})
+    ai.research(seen, new, s.BOOKS)
     with open(s.STATE, "w") as f:
         json.dump(new, f)
+    state = new
 else:
     print("No update due. Rebuilding the page from saved odds.")
     seen.extend(state.get("_cache", []))
@@ -92,13 +95,13 @@ for g in seen:
         teams.append({"all": all_prices, "n": team, "q": q, "d": d, "o": s.american(d) if d else "none",
                       "b": NAMES.get(b, b or ""), "ev": q * d - 1 if d else None,
                       "need": s.american((1 + s.MIN_EV) / q)})
-    games.append({"s": SPORT.get(g["sport_key"], g["sport_key"]), "t": start.timestamp() * 1000,
+    games.append({"id": g["id"], "s": SPORT.get(g["sport_key"], g["sport_key"]), "t": start.timestamp() * 1000,
                   "m": f"{g['away_team']} at {g['home_team']}", "teams": teams})
 
 data = json.dumps({"games": games, "failed": failed, "updated": stamp * 1000,
                    "min": s.MIN_EV, "max": s.MAX_EV, "bank": s.BANKROLL,
                    "unit": s.UNIT_PCT,
-                   "books": list(NAMES.values()), "mine": [NAMES[k] for k in s.BOOKS]}).replace("<", "\\u003c")
+                   "ai": state.get("_ai", {}), "books": list(NAMES.values()), "mine": [NAMES[k] for k in s.BOOKS]}).replace("<", "\\u003c")
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Edge Scanner</title>
@@ -123,6 +126,7 @@ article.value{border:2px solid var(--go)}
 <div class="bar" id="sports"></div>
 <article><h2>Picks for you</h2><div id="picks"></div></article>
 <article><h2>Predicted winners</h2><div id="winners"></div></article>
+<article><h2>AI research</h2><p>An AI\u2019s opinion on injury, rest and weather data. It can be wrong and is not a tested edge.</p><div id="ai"></div></article>
 <div class="bar" id="books"></div>
 <article><strong>Which book has the best odds</strong><div id="rank"></div></article>
 <div class="bar"><select id="sort" aria-label="Sort games"><option value="ev">Best value first</option><option value="t">Soonest first</option></select>
@@ -183,6 +187,11 @@ function draw(){
    el('p',g.m+'. The sharp market has them as '+level+'.'+home+' '+l.n+' still wins about '+(l.q*100).toFixed(0)+' times in 100.'),
    el('p',good(w)?'Worth a bet at '+w.o+' on '+w.b+'.':'Likely winner, but not a bet at this price.',good(w)?'go':''))});
  if(!wb.children.length)wb.append(el('p','No games right now.'));
+ const ab=$('ai');ab.textContent='';
+ D.games.filter(g=>inDay(g)&&D.ai[g.id]).forEach(g=>{const r=D.ai[g.id],p=el('p',r.text);p.style.whiteSpace='pre-wrap';
+  ab.append(el('h3',g.m),p,el('p','Researched '+new Date(r.at*1000).toLocaleString()));
+  r.links.forEach((u,i)=>{const a=el('a','Source '+(i+1)+' ');a.href=u;a.target='_blank';a.rel='noopener';ab.append(a)})});
+ if(!ab.children.length)ab.append(el('p','No research yet for this choice. It covers games within 24 hours.'));
  const wins={};let total=0;
  D.games.filter(g=>inDay(g)).forEach(g=>g.teams.forEach(t=>{
   const v=Object.entries(t.all);if(v.length<2)return;total++;
