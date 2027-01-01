@@ -166,6 +166,10 @@ function draw(){
  const group=(title,rows,none)=>{box.append(el('h3',title));if(!rows.length)box.append(el('p',none));
   rows.forEach(({g,t})=>box.append(el('p',t.n+' '+t.o+' at '+t.b+' ('+g.m+'). Wins '+(t.q*100).toFixed(0)+'%, EV '+(t.ev*100).toFixed(1)+'%'+(good(t)?'':'. Wait for '+t.need),good(t)?'go':'')))};
  const value=c.filter(x=>good(x.t)).sort((a,b)=>b.t.ev-a.t.ev);
+ const likely=D.games.filter(inDay).map(g=>({g,t:[...g.teams].sort((a,b)=>b.q-a.q)[0]})).sort((a,b)=>b.t.q-a.t.q).slice(0,3);
+ box.append(el('h3','Most likely to win'+(day==='All week'?' this week':' on '+day)));
+ if(!likely.length)box.append(el('p','No odds posted for this choice yet.'));
+ likely.forEach(({g,t})=>box.append(el('p',t.n+', '+(t.q*100).toFixed(0)+'% ('+g.m+'). '+(good(t)?'Worth a bet at '+t.o+' on '+t.b+'.':'Not a value bet right now.'),good(t)?'go':'')));
  group('Bet these',value.slice(0,3),'No value bets right now. Passing is the pick.');
  group('Safer value: more likely to win',value.filter(x=>x.t.q>=0.5).slice(0,3),'None right now.');
  group('Underdog value: bigger payout, loses more often',value.filter(x=>x.t.q<0.5).slice(0,3),'None right now.');
