@@ -120,19 +120,21 @@ article.value{border:2px solid var(--go)}
 .meter{grid-column:1/-1;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
 .meter i{display:block;height:100%;background:var(--hi)}
 .go{color:var(--go);font-weight:700}small{color:var(--mute);grid-column:1/-1}
+[hidden]{display:none!important}.menu button{flex:1 1 140px;padding:16px;font-weight:700}
 </style></head><body><main>
 <h1>Edge Scanner</h1><p id="status"></p>
+<div class="bar menu" id="menu"></div>
 <div class="bar" id="days"></div>
 <div class="bar" id="sports"></div>
-<article><h2>Picks for you</h2><div id="picks"></div></article>
-<article><h2>Predicted winners</h2><div id="winners"></div></article>
-<article><h2>AI research</h2><p>An AI\u2019s opinion on injury, rest and weather data. It can be wrong and is not a tested edge.</p><div id="ai"></div></article>
-<div class="bar" id="books"></div>
-<article><strong>Which book has the best odds</strong><div id="rank"></div></article>
-<div class="bar"><select id="sort" aria-label="Sort games"><option value="ev">Best value first</option><option value="t">Soonest first</option></select>
+<article data-v="Picks"><h2>Picks for you</h2><div id="picks"></div></article>
+<article data-v="Winners"><h2>Predicted winners</h2><div id="winners"></div></article>
+<article data-v="AI research"><h2>AI research</h2><p>An AI\u2019s opinion on injury, rest and weather data. It can be wrong and is not a tested edge.</p><div id="ai"></div></article>
+<div class="bar" data-v="All games" id="books"></div>
+<article data-v="Best book"><strong>Which book has the best odds</strong><div id="rank"></div></article>
+<div class="bar" data-v="All games"><select id="sort" aria-label="Sort games"><option value="ev">Best value first</option><option value="t">Soonest first</option></select>
 <label>Bankroll $ <input id="bank" type="number" min="0"></label>
 <button id="only" aria-pressed="false">Value bets only</button></div>
-<div id="list"></div>
+<div data-v="All games" id="list"></div>
 <p>Fair chance is Pinnacle\u2019s price with the vig removed. It is an estimate, not a guarantee. Confirm every price in your sportsbook app.</p>
 </main><script>
 const D=__DATA__,$=id=>document.getElementById(id);
@@ -189,7 +191,9 @@ function draw(){
  if(!wb.children.length)wb.append(el('p','No games right now.'));
  const ab=$('ai');ab.textContent='';
  D.games.filter(g=>inDay(g)&&D.ai[g.id]).forEach(g=>{const r=D.ai[g.id],p=el('p',r.text);p.style.whiteSpace='pre-wrap';
-  ab.append(el('h3',g.m),p,el('p','Researched '+new Date(r.at*1000).toLocaleString()));
+  const parts=r.text.split('\\n\\nFacts used:\\n');p.textContent=parts[0];
+  ab.append(el('h3',g.m),p);if(parts[1]){const d=el('details'),f=el('p',parts[1]);f.style.whiteSpace='pre-wrap';d.append(el('summary','Show facts used'),f);ab.append(d)}
+  ab.append(el('p','Researched '+new Date(r.at*1000).toLocaleString()));
   r.links.forEach((u,i)=>{const a=el('a','Source '+(i+1)+' ');a.href=u;a.target='_blank';a.rel='noopener';ab.append(a)})});
  if(!ab.children.length)ab.append(el('p','No research yet for this choice. It covers games within 24 hours.'));
  const wins={};let total=0;
@@ -210,6 +214,9 @@ function draw(){
 $('only').onclick=()=>{only=!only;$('only').setAttribute('aria-pressed',only);draw()};
 $('sort').onchange=draw;
 $('bank').oninput=()=>{try{localStorage.setItem('bank',$('bank').value)}catch(e){}draw()};
+const show=v=>{document.querySelectorAll('[data-v]').forEach(e=>e.hidden=e.dataset.v!==v);[...$('menu').children].forEach(c=>c.setAttribute('aria-pressed',c.textContent===v))};
+['Picks','Winners','All games','AI research','Best book'].forEach(n=>{const b=el('button',n);b.onclick=()=>show(n);$('menu').append(b)});
+show('Picks');
 $('status').textContent='Updated '+new Date(D.updated).toLocaleString()+(D.failed.length?'. Scan failed for: '+D.failed.join(', '):'');
 draw();
 </script></body></html>"""
