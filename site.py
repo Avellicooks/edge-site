@@ -78,6 +78,8 @@ article.value{border:2px solid var(--go)}
 </style></head><body><main>
 <h1>Edge Scanner</h1><p id="status"></p>
 <div class="bar" id="sports"></div>
+<article><h2>Picks for you</h2><div id="picks"></div></article>
+<article><h2>Predicted winners</h2><div id="winners"></div></article>
 <div class="bar" id="books"></div>
 <article><strong>Which book has the best odds</strong><div id="rank"></div></article>
 <div class="bar"><select id="sort" aria-label="Sort games"><option value="ev">Best value first</option><option value="t">Soonest first</option></select>
@@ -113,6 +115,25 @@ function draw(){
    else{const p=t.all[book];r.append(el('small',p?book+' '+p[1]+' ('+((t.q*p[0]-1)*100).toFixed(1)+'% EV)'+(p[0]>=all[0][1][0]?', best price':'')+(D.mine.includes(book)?'':'. Compare only'):book+': no price for this game'))}
    a.append(r)});
   list.append(a)});
+ const c=[];
+ D.games.filter(g=>g.t>Date.now()&&(sport==='All'||g.s===sport)).forEach(g=>g.teams.forEach(t=>{if(t.ev!==null&&t.ev<=D.max)c.push({g,t})}));
+ const box=$('picks');box.textContent='';
+ const group=(title,rows,none)=>{box.append(el('h3',title));if(!rows.length)box.append(el('p',none));
+  rows.forEach(({g,t})=>box.append(el('p',t.n+' '+t.o+' at '+t.b+' ('+g.m+'). Wins '+(t.q*100).toFixed(0)+'%, EV '+(t.ev*100).toFixed(1)+'%'+(good(t)?'':'. Wait for '+t.need),good(t)?'go':'')))};
+ const value=c.filter(x=>good(x.t)).sort((a,b)=>b.t.ev-a.t.ev);
+ group('Bet these',value.slice(0,3),'No value bets right now. Passing is the pick.');
+ group('Safer value: more likely to win',value.filter(x=>x.t.q>=0.5).slice(0,3),'None right now.');
+ group('Underdog value: bigger payout, loses more often',value.filter(x=>x.t.q<0.5).slice(0,3),'None right now.');
+ group('Watch list: not bets yet',c.filter(x=>x.t.ev<D.min).sort((a,b)=>b.t.ev-a.t.ev).slice(0,3),'Nothing to watch.');
+ const wb=$('winners');wb.textContent='';
+ D.games.filter(g=>g.t>Date.now()&&(sport==='All'||g.s===sport)).sort((a,b)=>a.t-b.t).forEach(g=>{
+  const [w,l]=[...g.teams].sort((a,b)=>b.q-a.q);
+  const level=w.q>=0.7?'a strong favorite':w.q>=0.58?'a solid favorite':w.q>0.5?'only a slight favorite':'even, basically a coin flip';
+  const home=g.m.endsWith(' at '+w.n)?' They are at home.':' They are on the road.';
+  wb.append(el('h3',w.n+' to win: '+(w.q*100).toFixed(0)+'%'),
+   el('p',g.m+'. The sharp market has them as '+level+'.'+home+' '+l.n+' still wins about '+(l.q*100).toFixed(0)+' times in 100.'),
+   el('p',good(w)?'Worth a bet at '+w.o+' on '+w.b+'.':'Likely winner, but not a bet at this price.',good(w)?'go':''))});
+ if(!wb.children.length)wb.append(el('p','No games right now.'));
  const wins={};let total=0;
  D.games.filter(g=>g.t>Date.now()&&(sport==='All'||g.s===sport)).forEach(g=>g.teams.forEach(t=>{
   const v=Object.entries(t.all);if(v.length<2)return;total++;
