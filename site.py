@@ -121,6 +121,21 @@ article.value{border:2px solid var(--go)}
 .meter i{display:block;height:100%;background:var(--hi)}
 .go{color:var(--go);font-weight:700}small{color:var(--mute);grid-column:1/-1}
 [hidden]{display:none!important}.menu button{flex:1 1 140px;padding:16px;font-weight:700}
+
+body{background-image:linear-gradient(#0f2a4a,#0f2a4a);background-size:100% 190px;background-repeat:no-repeat}
+main>h1{color:#fff;font-size:clamp(30px,8vw,46px);letter-spacing:-.02em;margin-top:18px}
+#status{color:#b9cbe4;font-size:13px;margin-bottom:18px}
+.bar{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;margin:10px 0}.bar>*{flex:0 0 auto;white-space:nowrap}
+button{border-radius:999px;transition:background .15s}button:focus-visible,select:focus-visible{outline:3px solid #f2b705;outline-offset:2px}
+.menu{background:var(--card);border-radius:16px;padding:6px;box-shadow:0 6px 20px #0003}
+.menu button{flex:1 0 auto;padding:12px 14px;border:0;border-radius:12px}
+article{border-radius:18px;padding:18px;box-shadow:0 2px 10px #0000001a}
+article h2{margin:0 0 6px;font-size:22px}
+h3{font-size:16px;margin:18px 0 6px;padding-top:12px;border-top:1px solid var(--line)}
+#picks p,#rank p{background:var(--bg);border-radius:10px;padding:10px 12px;margin:6px 0;color:var(--ink)}
+#picks p.go,#winners p.go{color:var(--go);border-left:5px solid var(--go);padding-left:10px}
+article.value{border:1px solid var(--line);border-left:7px solid var(--go)}
+.meter{height:10px;border-radius:9px}summary{cursor:pointer;color:var(--hi);padding:6px 0}
 </style></head><body><main>
 <h1>Edge Scanner</h1><p id="status"></p>
 <div class="bar menu" id="menu"></div>
