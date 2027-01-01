@@ -103,11 +103,11 @@ function draw(){
   g.teams.forEach(t=>{
    const r=el('div','','row'),m=el('div','','meter'),f=el('i');
    f.style.width=(t.q*100)+'%';m.append(f);
-   r.append(el('span',t.n+', '+(t.q*100).toFixed(1)+'%'),el('span',t.o+' '+t.b,good(t)?'go':''),m);
+   r.append(el('span',t.n+', '+(t.q*100).toFixed(1)+'%'),el('span',book==='All books'?t.o+' '+t.b:t.all[book]?t.all[book][1]+' '+book:'No '+book+' price',book==='All books'&&good(t)?'go':''),m);
    let note='Pass. Needs '+t.need+' or better.';
    if(good(t)){const stake=bank*Math.min(D.unit,t.ev/(t.d-1)*0.25);note='Value: '+(t.ev*100).toFixed(1)+'% EV. Suggested stake $'+stake.toFixed(2)}
    else if(t.ev>D.max)note='Check by hand. This price looks too good.';
-   r.append(el('small',note,good(t)?'go':''));
+   if(book==='All books')r.append(el('small',note,good(t)?'go':''));
    const all=Object.entries(t.all).sort((x,y)=>y[1][0]-x[1][0]);
    if(book==='All books')r.append(el('small',all.length?all.map(([n,p])=>n+' '+p[1]).join(', '):'No prices'));
    else{const p=t.all[book];r.append(el('small',p?book+' '+p[1]+' ('+((t.q*p[0]-1)*100).toFixed(1)+'% EV)'+(p[0]>=all[0][1][0]?', best price':'')+(D.mine.includes(book)?'':'. Compare only'):book+': no price for this game'))}
