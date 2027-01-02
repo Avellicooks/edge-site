@@ -36,18 +36,21 @@ def facts(g):
         entry = next((t for t in (hurt or {}).get("injuries", []) if norm(t.get("displayName", "")) == norm(team)), None)
         names = [f"{i['athlete']['displayName']} ({i.get('status', '?')})" for i in entry["injuries"][:12]] if entry else []
         out.append(f"{team} injuries: {', '.join(names) if names else 'not available'}")
-        last, weather = None, None
+        last, weather, record = None, None, None
         for e in (board or {}).get("events", []):
             comp = e["competitions"][0]
             if norm(team) not in [norm(c["team"]["displayName"]) for c in comp["competitors"]]:
                 continue
             t = when(e["date"])
+            for c in comp["competitors"]:
+                if norm(c["team"]["displayName"]) == norm(team) and c.get("records"):
+                    record = c["records"][0].get("summary")
             if t < start - timedelta(hours=6) and e.get("status", {}).get("type", {}).get("completed"):
                 last = max(last or t, t)
             elif abs((t - start).total_seconds()) < 6 * 3600 and team == g["home_team"]:
                 weather = e.get("weather")
         days = f"{(start - last).total_seconds() / 86400:.0f} days since last game" if last else "rest not available"
-        out.append(f"{team}: {days}")
+        out.append(f"{team}: {days}, record {record or 'not available'}")
         if team == g["home_team"]:
             w = f"{weather.get('displayValue', '')} {weather.get('temperature', '')}F".strip() if weather else "not available"
             out.append(f"Weather: {w}")
@@ -106,3 +109,29 @@ def research(games, state, books):
             print(f"  AI research failed: {e}")
     state["_ai"] = {i: v for i, v in done.items() if when(v["start"]) > now}
     state["_ai_count"] = {today: used}
+
+def daily_picks(games, state):
+    """One AI call that names the teams it thinks will win today."""
+    key = os.environ.get("GEMINI_API_KEY")
+    now = datetime.now(timezone.utc)
+    today = datetime.now().date().isoformat()
+    old = state.get("_daily", {})
+    if not key or (old.get("day") == today and now.timestamp() - old.get("at", 0) < 6 * 3600):
+        return
+    slate = sorted((g for g in games if when(g["commence_time"]) > now
+                    and when(g["commence_time"]).astimezone().date().isoformat() == today),
+                   key=lambda g: g["commence_time"])[:15]
+    blocks = [f"GAME: {g['away_team']} at {g['home_team']} ({g['sport_key']})\n{info}"
+              for g in slate if (info := facts(g))]
+    if not blocks:
+        return
+    prompt = ("Pick up to 3 teams you think are most likely to play well enough to WIN today. Judge the "
+              "matchup, not betting price. Use the facts below first. You may add general knowledge of "
+              "players and styles, but it can be outdated, so label it 'background' and never claim who "
+              "is playing or on which team from memory. For each: team, confidence (low, medium, high), "
+              "two short reasons and the main risk. Plain text, under 220 words. Fewer picks is fine.\n\n"
+              + "\n\n".join(blocks))
+    try:
+        state["_daily"] = {"day": today, "at": now.timestamp(), "text": ask(key, prompt)}
+    except Exception as e:
+        print(f"  daily picks failed: {e}")
