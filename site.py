@@ -47,7 +47,9 @@ stamp = datetime.now(timezone.utc).timestamp()
 checked = state.get("_checked", {})
 starts = {g["id"]: datetime.fromisoformat(g["commence_time"].replace("Z", "+00:00")).timestamp() for g in upcoming()}
 soon = [i for i, t in starts.items() if 0 < t - stamp <= 2.5 * 3600 and i not in checked]
-due = (os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" or soon
+morning = (os.environ.get("GEMINI_API_KEY") and datetime.now().hour >= 7
+           and state.get("_daily", {}).get("day") != datetime.now().date().isoformat())
+due = (morning or os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" or soon
        or stamp - state.get("_last", 0) > 12 * 3600)
 
 if due:
@@ -60,6 +62,7 @@ if due:
     if not failed:
         new["_checked"].update({i: t for i, t in starts.items() if 0 < t - stamp <= 3 * 3600})
     ai.research(seen, new, s.BOOKS)
+    ai.daily_picks(seen, new)
     with open(s.STATE, "w") as f:
         json.dump(new, f)
     state = new
@@ -101,7 +104,7 @@ for g in seen:
 data = json.dumps({"games": games, "failed": failed, "updated": stamp * 1000,
                    "min": s.MIN_EV, "max": s.MAX_EV, "bank": s.BANKROLL,
                    "unit": s.UNIT_PCT,
-                   "ai": state.get("_ai", {}), "books": list(NAMES.values()), "mine": [NAMES[k] for k in s.BOOKS]}).replace("<", "\\u003c")
+                   "ai": state.get("_ai", {}), "daily": state.get("_daily"), "books": list(NAMES.values()), "mine": [NAMES[k] for k in s.BOOKS]}).replace("<", "\\u003c")
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Edge Scanner</title>
@@ -141,7 +144,8 @@ article.value{border:1px solid var(--line);border-left:7px solid var(--go)}
 <div class="bar menu" id="menu"></div>
 <div class="bar" id="days"></div>
 <div class="bar" id="sports"></div>
-<article data-v="Picks"><h2>Picks for you</h2><div id="picks"></div></article>
+<article data-v="Picks"><h2>Today\u2019s AI picks</h2><p>Opinions on who wins, not proven value bets. Check who is playing.</p><div id="daily"></div></article>
+<article data-v="Picks"><h2>Value picks</h2><div id="picks"></div></article>
 <article data-v="Winners"><h2>Predicted winners</h2><div id="winners"></div></article>
 <article data-v="AI research"><h2>AI research</h2><p>An AI\u2019s opinion on injury, rest and weather data. It can be wrong and is not a tested edge.</p><div id="ai"></div></article>
 <div class="bar" data-v="All games" id="books"></div>
@@ -187,14 +191,11 @@ function draw(){
  const group=(title,rows,none)=>{box.append(el('h3',title));if(!rows.length)box.append(el('p',none));
   rows.forEach(({g,t})=>box.append(el('p',t.n+' '+t.o+' at '+t.b+' ('+g.m+'). Wins '+(t.q*100).toFixed(0)+'%, EV '+(t.ev*100).toFixed(1)+'%'+(good(t)?'':'. Wait for '+t.need),good(t)?'go':'')))};
  const value=c.filter(x=>good(x.t)).sort((a,b)=>b.t.ev-a.t.ev);
- const likely=D.games.filter(inDay).map(g=>({g,t:[...g.teams].sort((a,b)=>b.q-a.q)[0]})).sort((a,b)=>b.t.q-a.t.q).slice(0,3);
- box.append(el('h3','Most likely to win'+(day==='All week'?' this week':' on '+day)));
- if(!likely.length)box.append(el('p','No odds posted for this choice yet.'));
- likely.forEach(({g,t})=>box.append(el('p',t.n+', '+(t.q*100).toFixed(0)+'% ('+g.m+'). '+(good(t)?'Worth a bet at '+t.o+' on '+t.b+'.':'Not a value bet right now.'),good(t)?'go':'')));
  group('Bet these',value.slice(0,3),'No value bets right now. Passing is the pick.');
  group('Safer value: more likely to win',value.filter(x=>x.t.q>=0.5).slice(0,3),'None right now.');
  group('Underdog value: bigger payout, loses more often',value.filter(x=>x.t.q<0.5).slice(0,3),'None right now.');
- group('Watch list: not bets yet',c.filter(x=>x.t.ev<D.min).sort((a,b)=>b.t.ev-a.t.ev).slice(0,3),'Nothing to watch.');
+ group('Underdogs to watch: not bets yet',c.filter(x=>x.t.q<0.5&&x.t.ev<D.min).sort((a,b)=>b.t.ev-a.t.ev).slice(0,5),'None right now.');
+ group('Other watch list: not bets yet',c.filter(x=>x.t.q>=0.5&&x.t.ev<D.min).sort((a,b)=>b.t.ev-a.t.ev).slice(0,3),'Nothing to watch.');
  const wb=$('winners');wb.textContent='';
  D.games.filter(g=>inDay(g)).sort((a,b)=>a.t-b.t).forEach(g=>{
   const [w,l]=[...g.teams].sort((a,b)=>b.q-a.q);
@@ -232,6 +233,8 @@ $('bank').oninput=()=>{try{localStorage.setItem('bank',$('bank').value)}catch(e)
 const show=v=>{document.querySelectorAll('[data-v]').forEach(e=>e.hidden=e.dataset.v!==v);[...$('menu').children].forEach(c=>c.setAttribute('aria-pressed',c.textContent===v))};
 ['Picks','Winners','All games','AI research','Best book'].forEach(n=>{const b=el('button',n);b.onclick=()=>show(n);$('menu').append(b)});
 show('Picks');
+const dp=el('p',D.daily?D.daily.text:'No AI picks yet.');dp.style.whiteSpace='pre-wrap';$('daily').append(dp);
+if(D.daily)$('daily').append(el('p','Written '+new Date(D.daily.at*1000).toLocaleString()));
 $('status').textContent='Updated '+new Date(D.updated).toLocaleString()+(D.failed.length?'. Scan failed for: '+D.failed.join(', '):'');
 draw();
 </script></body></html>"""
